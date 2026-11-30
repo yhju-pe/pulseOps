@@ -1,0 +1,21 @@
+[
+  {
+    "id": "web",
+    "name": "예제 웹 서버",
+    "kind": "http",
+    "url": "https://example.com",
+    "interval_s": 5,
+    "timeout_s": 3,
+    "degraded_ms": 800
+  },
+  {
+    "id": "local-tcp",
+    "name": "로컬 TCP 8000",
+    "kind": "tcp",
+    "host": "127.0.0.1",
+    "port": 8000,
+    "interval_s": 2,
+    "timeout_s": 3,
+    "degraded_ms": 200
+  }
+]
