@@ -51,7 +51,7 @@
 
 | 브랜치 | 용도 |
 |---|---|
-| `master` | `verify`와 `smoke`를 통과한 상태만. `develop`에서 fast-forward로 반영 |
+| `main` | `verify`와 `smoke`를 통과한 상태만. `develop`에서 fast-forward로 반영 |
 | `develop` | 일상 작업. 큰 작업은 `feature/<작업 ID>`에서 하고 검증 후 합친다 |
 
 - 커밋 하나에는 한 가지 목적만 담고, 작업 ID 하나를 여러 커밋으로 나눠도 된다.
