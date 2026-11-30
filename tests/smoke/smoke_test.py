@@ -29,6 +29,7 @@ from pulseops.subscriber import TARGET_FIELDS, Subscriber  # noqa: E402
 from support.ca_harness import (  # noqa: E402
     IocProcess,
     Recorder,
+    StdioProcess,
     connection_of,
     isolated_ca_environment,
     value_of,
@@ -39,13 +40,7 @@ from support.target_server import HttpTarget, TcpTarget, free_port  # noqa: E402
 PREFIX = f"SMOKE{os.getpid()}:"
 
 # id: (title, sprint task that implements it)
-NOT_IMPLEMENTED = {
-    "STATE-09": ("screen output, alarm and buttons follow the state", "UI-02"),
-    "ELEC-04": ("IPC input is validated", "BR-01"),
-    "ELEC-05": ("Python processes start and exit with the app", "BR-01"),
-    "ELEC-06": ("no duplicate subscriptions or listener leaks", "BR-01"),
-    "DATA-01": ("targets and incident history persist in SQLite", "DB-01"),
-}
+NOT_IMPLEMENTED: dict[str, tuple[str, str]] = {}
 
 
 # Checks that need the real application: Playwright tests whose title has the id.
@@ -53,6 +48,10 @@ APP_CHECKS = {
     "ELEC-01": "main, preload and renderer are separated",
     "ELEC-02": "contextIsolation on, nodeIntegration off",
     "ELEC-03": "only allowed IPC functions are exposed",
+    "ELEC-04": "IPC input is validated",
+    "ELEC-05": "Python processes start and exit with the app",
+    "ELEC-06": "no duplicate subscriptions or listener leaks",
+    "STATE-09": "screen output, alarm and buttons follow the state",
 }
 
 
@@ -261,6 +260,37 @@ def run_checks(report: Report, directory: Path) -> None:
             subscriber.close()
 
 
+def persistence(directory: Path) -> None:
+    """Targets, the paused setting and incidents survive an IOC restart."""
+    database = str(directory / "persist.sqlite3")
+    closed = free_port()
+
+    def start() -> StdioProcess:
+        ioc = StdioProcess("pulseops.ioc", PREFIX, directory / "persist.log",
+                           "--stdio", "--db", database)
+        ioc.wait("ready")
+        return ioc
+
+    ioc = start()
+    try:
+        added = ioc.send(method="targets.add", params={"target": {
+            "name": "[TEST] persist", "kind": "tcp", "host": "127.0.0.1",
+            "port": closed, "intervalS": 0.3, "timeoutS": 5, "degradedMs": 500,
+            "failureThreshold": 1}})
+        assert added["ok"], added
+        ioc.wait("incident", kind="opened")
+        before = ioc.send(method="targets.list")["result"]
+        history = ioc.send(method="incidents.list")["result"]
+        assert ioc.close() == 0
+        ioc = start()
+        assert ioc.send(method="targets.list")["result"] == before
+        after = ioc.send(method="incidents.list")["result"]
+        assert [(i["id"], i["openedAt"]) for i in after] == [
+            (i["id"], i["openedAt"]) for i in history]
+    finally:
+        ioc.close()
+
+
 def run_app_checks(report: Report) -> None:
     """Build the app, run the Playwright tests of APP_CHECKS and map the results."""
     npm = shutil.which("npm")
@@ -278,11 +308,13 @@ def run_app_checks(report: Report) -> None:
         return
     result_file = ROOT / ".logs" / "smoke-playwright.json"
     result_file.unlink(missing_ok=True)
-    pattern = "|".join(APP_CHECKS)
+    # Whole files, not --grep: tests in a file build on each other (serial).
+    specs = [spec.relative_to(ROOT).as_posix()
+             for spec in sorted((ROOT / "tests" / "e2e").glob("*.spec.ts"))
+             if any(i in spec.read_text(encoding="utf-8") for i in APP_CHECKS)]
     subprocess.run(
-        # Run the CLI with node: npx.cmd would hand the "|" of the pattern to cmd.exe.
-        [node, str(ROOT / "node_modules/@playwright/test/cli.js"), "test",
-         "--grep", pattern, "--reporter=json"],
+        [node, str(ROOT / "node_modules/@playwright/test/cli.js"), "test", *specs,
+         "--reporter=json"],
         cwd=ROOT, capture_output=True,
         env={**os.environ, "PLAYWRIGHT_JSON_OUTPUT_NAME": str(result_file)})
     outcomes: dict[str, list[bool]] = {check_id: [] for check_id in APP_CHECKS}
@@ -330,6 +362,8 @@ def main() -> int:
     report = Report()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
         run_checks(report, Path(directory))
+        report.run("DATA-01", "targets and incident history persist in SQLite",
+                   lambda: persistence(Path(directory)))
     # The app picks its own CA settings; do not hand it the private smoke ports.
     os.environ.clear()
     os.environ.update(original)

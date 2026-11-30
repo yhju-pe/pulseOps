@@ -2,15 +2,18 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "lib": ["ES2023", "DOM"],
-    "types": ["node"]
+    "types": ["node"],
+    "jsx": "react-jsx"
   },
   "include": [
     "src/main",
     "src/preload",
     "src/shared",
     "tests/e2e",
+    "src/renderer/src/env.d.ts",
     "electron.vite.config.ts",
     "playwright.config.ts",
+    "playwright.screenshots.config.ts",
     "vitest.config.ts"
   ]
 }

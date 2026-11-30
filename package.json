@@ -18,7 +18,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "build": "electron-vite build",
-    "start": "electron-vite preview"
+    "start": "electron-vite preview",
+    "screenshots": "electron-vite build && playwright test -c playwright.screenshots.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

@@ -1,13 +1,24 @@
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { launchApp, ROOT } from './app'
+import { freePort } from './fixture'
 
 let app: ElectronApplication
 let page: Page
 
 test.beforeAll(async () => {
-  app = await launchApp()
+  // A private database, prefix and CA port: never touch the user's data.
+  const directory = mkdtempSync(path.join(tmpdir(), 'pulseops-e2e-'))
+  const port = String(await freePort())
+  app = await launchApp({
+    PULSEOPS_USER_DATA: path.join(directory, 'user-data'),
+    PULSEOPS_DB: path.join(directory, 'pulseops.sqlite3'),
+    PULSEOPS_PREFIX: `SEC${process.pid}:`,
+    EPICS_CA_SERVER_PORT: port,
+    EPICS_CAS_SERVER_PORT: port
+  })
   page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
 })
@@ -65,5 +76,18 @@ test('ELEC-03 only the allowed members are exposed', async () => {
   const exposed = await page.evaluate(() =>
     Object.keys((window as unknown as { pulseops: object }).pulseops).sort()
   )
-  expect(exposed).toEqual(['platform'])
+  expect(exposed).toEqual([
+    'addTarget',
+    'getSnapshot',
+    'listIncidents',
+    'onEvent',
+    'removeTarget',
+    'sendCommand',
+    'updateTarget'
+  ])
+  const types = await page.evaluate(() => {
+    const scope = window as unknown as Record<string, unknown>
+    return { ipcRenderer: typeof scope.ipcRenderer, electron: typeof scope.electron }
+  })
+  expect(types).toEqual({ ipcRenderer: 'undefined', electron: 'undefined' })
 })
