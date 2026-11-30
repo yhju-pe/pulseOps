@@ -16,7 +16,7 @@ AGENTS.md의 갱신 대상 문서가 반영되어 있다.
 
 | ID | 우선 | 역할 | 작업 | 의존 | 검증 ID | 상태 |
 |---|---|---|---|---|---|---|
-| E-01 | P0 | 서버 | 통신 상태 판정(heartbeat, 연결) — 첫 EPICS 기술 검증 | 없음 | EPICS-06, STATE-08 | TODO |
+| E-01 | P0 | 서버 | 통신 상태 판정(heartbeat, 연결) — 첫 EPICS 기술 검증 | 없음 | EPICS-06, STATE-08 | DONE |
 | UI-01 | P0 | 화면·서버 | electron-vite + React + TS + Tailwind/shadcn 초기 구성, 보안 설정 | 없음 | ELEC-01, ELEC-02, ELEC-03 | TODO |
 | BR-01 | P0 | 서버 | Bridge stdin 명령, Main의 Python 프로세스 관리, IPC | E-01, UI-01 | ELEC-04, ELEC-05, ELEC-06 | TODO |
 | UI-02 | P1 | 화면 | 대상 목록, 상태 표시, 버튼 제어, 응답 시간 차트 | BR-01 | STATE-09 | TODO |
@@ -40,8 +40,8 @@ E-01과 UI-01은 파일이 겹치지 않아 병렬로 진행할 수 있다. 단,
 - **범위**: `backend/pulseops/comm.py`(시계를 주입하는 순수 판정 로직), `subscriber.py`에 연결.
   통신 상태가 바뀌면 `{"type": "comm", "state": "CONNECTED|STALE|DISCONNECTED"}` 출력.
 - **범위 밖**: Electron, 명령 입력, 화면.
-- **시험 방법**: 실제 caproto 서버로 heartbeat를 보내다가 서버는 유지한 채 갱신만 멈추는
-  테스트 서버를 `tests/support`에 만든다. IOC 종료·재시작은 기존 도우미를 쓴다.
+- **시험 방법**: 실제 IOC 프로세스를 일시 정지(`tests/support/suspend.py`)해 TCP 연결은 유지한 채
+  갱신만 멈춘다 (계획한 가짜 서버 대신 채택). IOC 종료·재시작은 기존 도우미를 쓴다.
 - **완료 조건**
   1. heartbeat가 3초 이상 멈추면 5초 안에 STALE (연결은 유지)
   2. 갱신이 재개되면 CONNECTED

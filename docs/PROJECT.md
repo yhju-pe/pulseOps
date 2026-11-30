@@ -40,12 +40,12 @@ Windows를 우선 지원한다.
 
 성공 한 번이면 DOWN에서 복구한다. HTTP 성공은 리다이렉트 후 최종 코드가 400 미만이다.
 
-**통신 상태** — 구독자가 판정한다. IOC는 자신과의 단절을 알릴 수 없다. (구현 예정: E-01)
+**통신 상태** — 구독자가 판정한다. IOC는 자신과의 단절을 알릴 수 없다. (`comm.py`)
 
 | 상태 | 조건 |
 |---|---|
 | CONNECTED | PV 연결 중이고 heartbeat가 갱신됨 |
-| STALE | 연결은 있으나 heartbeat가 멈춤 |
+| STALE | 연결은 있으나 heartbeat 값이 3초 넘게 바뀌지 않음 |
 | DISCONNECTED | PV 연결이 끊김 |
 
 **화면 표시 상태** = 통신 상태가 CONNECTED이면 서비스 상태, 아니면 UNKNOWN.

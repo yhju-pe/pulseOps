@@ -42,7 +42,26 @@
 
 - 대상 장애: 연속 실패 수로 DEGRADED → DOWN, 성공 한 번에 복구.
 - IOC 종료: 연결 콜백 `disconnected`. 재시작하면 caproto가 재검색하고 구독을 복원한다.
-- IOC 정지(연결 유지): heartbeat로 판정할 예정(E-01). 현재는 값만 전달한다.
+- IOC 정지(연결 유지): heartbeat로 STALE 판정 (아래).
+
+### STALE과 통신 장애 감지 (`comm.py`, `subscriber.py`)
+
+문제: TCP 연결이 살아 있으면 CA는 아무 오류도 알리지 않는다. IOC가 멈추면 화면은 옛 값을 정상처럼 보여 준다.
+
+```python
+def heartbeat(self, value):
+    if self._value is not None and value != self._value:
+        self._changed_at = self._clock()   # 값이 "바뀐" 시각만 생존 증거
+    self._value = value
+```
+
+- 첫 수신값은 증거가 아니다. 정지한 IOC도 새 구독에는 마지막 값을 보낸다.
+- 비교에는 구독자의 `time.monotonic()`을 쓴다. IOC와 시계가 달라도, 시계가 바뀌어도 영향이 없다.
+- "이벤트가 오지 않음"은 콜백으로 알 수 없으므로 `Subscriber._tick`이 0.25초마다 평가한다.
+- CA 콜백 thread와 timer thread가 함께 접근하므로 lock으로 보호하고, 상태가 바뀔 때만 출력한다.
+- 서비스 `STATE`는 건드리지 않는다. 화면이 두 값을 합쳐 표시 상태를 만든다.
+- 검증: `tests/support/suspend.py`로 실제 IOC를 얼려 5초 안에 STALE, 연결 유지, 재개 시 복귀를
+  확인한다 (`test_ca_integration.py`, smoke EPICS-06·STATE-08).
 
 ### 겪은 문제
 

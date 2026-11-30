@@ -52,6 +52,7 @@ flowchart LR
 | `backend/pulseops/pvs.py` | PV 이름, 읽기 전용/명령 채널 타입 |
 | `backend/pulseops/ioc.py` | 점검 루프와 CA 서버 |
 | `backend/pulseops/subscriber.py` | CA 구독 → JSON 줄 출력 |
+| `backend/pulseops/comm.py` | 통신 상태 판정 (CONNECTED / STALE / DISCONNECTED) |
 | `backend/pulseops/ca_env.py` | loopback 전용 CA 설정 |
 | `backend/tests/` | pytest |
 | `tests/support/` | 로컬 테스트 대상 서버, IOC 실행 도우미 |
