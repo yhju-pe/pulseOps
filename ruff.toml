@@ -1,0 +1,9 @@
+line-length = 90
+target-version = "py311"
+src = ["backend", "tests"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[lint.isort]
+known-first-party = ["pulseops", "support"]

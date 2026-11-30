@@ -1,0 +1,21 @@
+# dependencies and build output
+.venv/
+node_modules/
+out/
+dist/
+
+# caches and logs
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.logs/
+*.log
+
+# local data, secrets and personal settings
+*.sqlite3
+.env
+.env.*
+!.env.example
+*.local.json
+.claude/settings.local.json
