@@ -1,6 +1,48 @@
 @import 'tailwindcss';
 
+/* Design tokens: every color of the app is defined here. */
+@theme {
+  --color-bg: #0f1216;
+  --color-surface: #171b21;
+  --color-raised: #1f252d;
+  --color-line: #303844;
+  --color-fg: #e6e9ee;
+  --color-muted: #9aa5b4;
+  --color-accent: #4c9dff;
+  --color-accent-fg: #06121f;
+
+  --color-up: #3fca7a;
+  --color-slow: #e8b93c;
+  --color-retrying: #f08a3c;
+  --color-down: #ff6b6b;
+  --color-paused: #7fb4e8;
+  --color-pending: #a3adbb;
+  --color-stale: #b99cf5;
+  --color-disconnected: #f07fc0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
 body {
-  background: #0f1216;
-  color: #e6e9ee;
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: 'Segoe UI', 'Malgun Gothic', system-ui, sans-serif;
+  font-size: 14px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 60%);
 }
