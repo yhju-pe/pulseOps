@@ -31,14 +31,13 @@ from support.ca_harness import (  # noqa: E402
     isolated_ca_environment,
     value_of,
 )
+from support.suspend import set_suspended  # noqa: E402
 from support.target_server import HttpTarget, TcpTarget, free_port  # noqa: E402
 
 PREFIX = f"SMOKE{os.getpid()}:"
 
 # id: (title, sprint task that implements it)
 NOT_IMPLEMENTED = {
-    "EPICS-06": ("stale data is distinguished from current data", "E-01"),
-    "STATE-08": ("UNKNOWN on communication loss, kept apart from service state", "E-01"),
     "STATE-09": ("screen output, alarm and buttons follow the state", "UI-02"),
     "ELEC-01": ("main, preload and renderer are separated", "UI-01"),
     "ELEC-02": ("contextIsolation on, nodeIntegration off", "UI-01"),
@@ -166,6 +165,38 @@ def run_checks(report: Report, directory: Path) -> None:
         pv.write(["Enabled"], data_type=ChannelType.STRING, wait=True, timeout=20)
         state("ok", "UP", since)
 
+    def comm(expected, since=0, timeout=30):
+        return recorder.wait_for(
+            lambda m: m["type"] == "comm" and m["state"] == expected,
+            since=since, timeout=timeout)
+
+    def stale_when_frozen() -> None:
+        assert ioc.process is not None
+        comm("CONNECTED")
+        since, frozen_at = recorder.mark(), time.monotonic()
+        set_suspended(ioc.process.pid, True)
+        try:
+            comm("STALE", since, timeout=10)
+            assert time.monotonic() - frozen_at <= 5, "STALE took more than 5 s"
+            assert not any(m.get("state") == "disconnected"
+                           for m in recorder.messages[since:])
+        finally:
+            set_suspended(ioc.process.pid, False)
+        comm("CONNECTED", since)
+
+    def communication_loss_keeps_service_state() -> None:
+        last = [m for m in recorder.messages
+                if value_of(PREFIX, "ok", "STATE")(m)][-1]
+        since = recorder.mark()
+        ioc.stop()
+        comm("DISCONNECTED", since)
+        # The subscriber reports the loss separately and invents no service value.
+        assert last["value"] == "UP"
+        assert not any(value_of(PREFIX, "ok", "STATE")(m)
+                       for m in recorder.messages[since:])
+        ioc.start()
+        comm("CONNECTED", since, timeout=40)
+
     def detects_disconnect() -> None:
         since = recorder.mark()
         ioc.stop()
@@ -187,6 +218,7 @@ def run_checks(report: Report, directory: Path) -> None:
         subscriber.start()
         if not report.run("EPICS-01", "soft IOC starts and PVs connect", connects):
             for check_id in ("EPICS-02", "EPICS-03", "EPICS-04", "EPICS-05",
+                             "EPICS-06", "STATE-08",
                              *(f"STATE-0{n}" for n in range(1, 8))):
                 report.add("BLOCKED", check_id, "IOC is not reachable (see EPICS-01)")
             print((directory / "ioc.log").read_text("utf-8", "replace")[-3000:])
@@ -207,6 +239,10 @@ def run_checks(report: Report, directory: Path) -> None:
         report.run("STATE-06", "server stop gives DOWN, restart gives UP",
                    stop_and_restart_server)
         report.run("STATE-07", "pause and resume through a PV write", pause_and_resume)
+        report.run("EPICS-06", "a frozen IOC is reported STALE within 5 s",
+                   stale_when_frozen)
+        report.run("STATE-08", "communication loss is separate from service state",
+                   communication_loss_keeps_service_state)
         report.run("EPICS-04", "IOC stop is detected as disconnect", detects_disconnect)
         report.run("EPICS-05", "IOC restart reconnects with new data", recovers)
     finally:
@@ -215,7 +251,7 @@ def run_checks(report: Report, directory: Path) -> None:
         for server in (web, flaky, tcp):
             server.stop()
         if subscriber is not None:
-            subscriber.context.disconnect()
+            subscriber.close()
 
 
 def redirect_caproto_log(path: Path) -> None:

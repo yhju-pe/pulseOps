@@ -14,6 +14,7 @@ from caproto import AccessRights, CaprotoTimeoutError, ChannelType
 from pulseops.pvs import system_pv, target_pv
 from pulseops.subscriber import Subscriber
 from support import ca_harness
+from support.suspend import set_suspended
 from support.target_server import TcpTarget
 
 PREFIX = f"TEST{os.getpid()}:"
@@ -62,7 +63,7 @@ def system(ca_environment, tcp_target, http_url, tmp_path_factory):
             raise
         yield ioc, subscriber, recorder
     finally:
-        subscriber.context.disconnect()
+        subscriber.close()
         ioc.stop()
 
 
@@ -77,7 +78,7 @@ def get_pv(subscriber, name):
 def test_discovers_targets_and_receives_utf8_text(system):
     _, _, recorder = system
     targets = recorder.wait_for(
-        lambda m: m["pv"] == system_pv(PREFIX, "TARGETS") and m["type"] == "value")
+        lambda m: m.get("pv") == system_pv(PREFIX, "TARGETS") and m["type"] == "value")
     assert json.loads(targets["value"]) == ["tcp", "slow"]
     assert recorder.wait_for(value_of("tcp", "NAME"))["value"] == "TCP 대상"
 
@@ -115,9 +116,9 @@ def test_heartbeat_increases(system):
     _, _, recorder = system
     name = system_pv(PREFIX, "HEARTBEAT")
     first = recorder.wait_for(
-        lambda m: m["pv"] == name and m["type"] == "value", since=recorder.mark())
+        lambda m: m.get("pv") == name and m["type"] == "value", since=recorder.mark())
     recorder.wait_for(
-        lambda m: m["pv"] == name and m["type"] == "value"
+        lambda m: m.get("pv") == name and m["type"] == "value"
         and m["value"] > first["value"], since=recorder.mark())
 
 
@@ -167,15 +168,45 @@ def test_state_pv_is_read_only_for_clients(system):
     assert state.read(data_type=ChannelType.STRING).data[0] != b"DOWN"
 
 
+def comm(state):
+    return lambda m: m["type"] == "comm" and m["state"] == state
+
+
+def test_frozen_ioc_is_stale_while_still_connected(system):
+    ioc, _, recorder = system
+    recorder.wait_for(comm("CONNECTED"))
+    start = recorder.mark()
+    frozen_at = time.monotonic()
+    set_suspended(ioc.process.pid, True)
+    try:
+        recorder.wait_for(comm("STALE"), since=start, timeout=10)
+        assert time.monotonic() - frozen_at <= 5
+        during = recorder.messages[start:]
+        # Still connected, and the service state was neither changed nor cleared.
+        assert not [m for m in during if m.get("state") == "disconnected"]
+        assert not [m for m in during if value_of("tcp", "STATE")(m)]
+    finally:
+        set_suspended(ioc.process.pid, False)
+    recorder.wait_for(comm("CONNECTED"), since=start)
+
+
 def test_ioc_crash_is_detected_and_subscriptions_recover(system):
     ioc, _, recorder = system
     start = recorder.mark()
     ioc.stop()
     recorder.wait_for(connection_of("tcp", "STATE", "disconnected"), since=start)
+    recorder.wait_for(comm("DISCONNECTED"), since=start)
 
     start = recorder.mark()
     ioc.start()
     recorder.wait_for(connection_of("tcp", "STATE", "connected"),
                       since=start, timeout=40)
+    recorder.wait_for(comm("CONNECTED"), since=start, timeout=40)
+    after = recorder.messages[start:]
+    beats = [i for i, m in enumerate(after)
+             if m.get("pv") == system_pv(PREFIX, "HEARTBEAT") and m["type"] == "value"]
+    confirmed = next(i for i, m in enumerate(after) if comm("CONNECTED")(m))
+    # Not before the restarted IOC proved it is alive with a changing heartbeat.
+    assert len([i for i in beats if i < confirmed]) >= 2
     # No re-subscribe in our code: caproto restores the monitors itself.
     recorder.wait_for(value_of("tcp", "STATE", "UP"), since=start, timeout=40)

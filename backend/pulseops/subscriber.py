@@ -18,6 +18,7 @@ from caproto import ChannelType
 from caproto.threading.client import Context
 
 from .ca_env import apply_local_defaults
+from .comm import CommMonitor
 from .pvs import DEFAULT_PREFIX, system_pv, target_pv
 
 TARGET_FIELDS = ("NAME", "STATE", "LATENCY", "FAILS", "MESSAGE", "ENABLED")
@@ -45,10 +46,35 @@ class Subscriber:
         self._callbacks: list[Callable[..., None]] = []
         self._subscribed: set[str] = set()
         self._lock = threading.Lock()
+        self._heartbeat = system_pv(prefix, "HEARTBEAT")
+        self._comm = CommMonitor()
+        self._comm_lock = threading.Lock()
+        self._comm_state = self._comm.evaluate()
+        self._closed = threading.Event()
 
     def start(self) -> None:
+        self.emit({"type": "comm", "state": self._comm_state})
+        # Staleness is the absence of events, so it has to be checked on a timer.
+        threading.Thread(target=self._tick, daemon=True).start()
         self.watch([system_pv(self.prefix, "HEARTBEAT"),
                     system_pv(self.prefix, "TARGETS")])
+
+    def close(self) -> None:
+        self._closed.set()
+        self.context.disconnect()
+
+    def _tick(self) -> None:
+        while not self._closed.wait(0.25):
+            self._update_comm()
+
+    def _update_comm(self, apply: Callable[[CommMonitor], None] | None = None) -> None:
+        with self._comm_lock:  # CA callbacks and the timer run on different threads
+            if apply is not None:
+                apply(self._comm)
+            state = self._comm.evaluate()
+            if state != self._comm_state:
+                self._comm_state = state
+                self.emit({"type": "comm", "state": state})
 
     def watch(self, names: list[str]) -> None:
         with self._lock:
@@ -69,6 +95,8 @@ class Subscriber:
 
     def _on_connection(self, pv, state: str) -> None:
         self.emit({"type": "connection", "pv": pv.name, "state": state})
+        if pv.name == self._heartbeat:
+            self._update_comm(lambda comm: comm.connection(state == "connected"))
 
     def _make_callback(self, name: str):
         def on_update(_subscription, response) -> None:
@@ -80,6 +108,8 @@ class Subscriber:
                 "severity": SEVERITIES[response.metadata.severity],
                 "timestamp": response.metadata.timestamp,
             })
+            if name == self._heartbeat:
+                self._update_comm(lambda comm: comm.heartbeat(value))
             if name == system_pv(self.prefix, "TARGETS"):
                 # Discover target PVs from the list the IOC publishes.
                 self.watch([target_pv(self.prefix, target_id, field)
@@ -110,7 +140,7 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
-        subscriber.context.disconnect()
+        subscriber.close()
 
 
 if __name__ == "__main__":
