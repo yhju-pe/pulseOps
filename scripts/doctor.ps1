@@ -79,7 +79,8 @@ if (Get-Command caget -ErrorAction SilentlyContinue) {
 }
 
 $package = Get-Content -Raw -Encoding UTF8 (Join-Path $Root 'package.json') | ConvertFrom-Json
-foreach ($dependency in $package.devDependencies.PSObject.Properties) {
+$declared = @($package.dependencies.PSObject.Properties) + @($package.devDependencies.PSObject.Properties)
+foreach ($dependency in $declared) {
     $manifest = Join-Path $Root "node_modules\$($dependency.Name)\package.json"
     if (-not (Test-Path $manifest)) {
         Add-Result 'FAIL' $dependency.Name 'not installed. Run scripts\bootstrap.ps1'
@@ -96,9 +97,6 @@ if (Test-Path (Join-Path $Root 'node_modules\electron\dist\electron.exe')) {
     Add-Result 'PASS' 'electron binary' 'present'
 } else {
     Add-Result 'FAIL' 'electron binary' 'missing. Run scripts\bootstrap.ps1'
-}
-if (-not (Test-Path (Join-Path $Root 'src\main'))) {
-    Add-Result 'NOT_IMPLEMENTED' 'electron app' 'only the automation probe exists (task UI-01)'
 }
 
 exit (Get-Summary 'doctor')

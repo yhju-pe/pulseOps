@@ -32,11 +32,11 @@ foreach ($npmScript in 'typecheck', 'lint', 'test', 'build') {
     }
 }
 
-# Playwright: the probe proves only that Electron can be automated here.
+# Playwright drives the application that 'npm run build' just produced.
 if (-not (Test-Path node_modules)) {
-    Add-Result 'BLOCKED' 'e2e probe' 'node_modules missing. Run scripts\bootstrap.ps1'
+    Add-Result 'BLOCKED' 'e2e tests' 'node_modules missing. Run scripts\bootstrap.ps1'
 } else {
-    Invoke-Check 'e2e probe (automation capability, not the app)' { npm run test:e2e }
+    Invoke-Check 'e2e tests (Playwright + Electron)' { npm run test:e2e }
 }
 
 # Application scenarios from docs/TEST-PLAN.md count only when a test title names

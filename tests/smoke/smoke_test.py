@@ -11,6 +11,8 @@ import json
 import logging
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -39,13 +41,18 @@ PREFIX = f"SMOKE{os.getpid()}:"
 # id: (title, sprint task that implements it)
 NOT_IMPLEMENTED = {
     "STATE-09": ("screen output, alarm and buttons follow the state", "UI-02"),
-    "ELEC-01": ("main, preload and renderer are separated", "UI-01"),
-    "ELEC-02": ("contextIsolation on, nodeIntegration off", "UI-01"),
-    "ELEC-03": ("only allowed IPC functions are exposed", "UI-01"),
     "ELEC-04": ("IPC input is validated", "BR-01"),
     "ELEC-05": ("Python processes start and exit with the app", "BR-01"),
     "ELEC-06": ("no duplicate subscriptions or listener leaks", "BR-01"),
     "DATA-01": ("targets and incident history persist in SQLite", "DB-01"),
+}
+
+
+# Checks that need the real application: Playwright tests whose title has the id.
+APP_CHECKS = {
+    "ELEC-01": "main, preload and renderer are separated",
+    "ELEC-02": "contextIsolation on, nodeIntegration off",
+    "ELEC-03": "only allowed IPC functions are exposed",
 }
 
 
@@ -254,6 +261,55 @@ def run_checks(report: Report, directory: Path) -> None:
             subscriber.close()
 
 
+def run_app_checks(report: Report) -> None:
+    """Build the app, run the Playwright tests of APP_CHECKS and map the results."""
+    npm = shutil.which("npm")
+    node = shutil.which("node")
+    if npm is None or node is None or not (ROOT / "node_modules").is_dir():
+        for check_id in APP_CHECKS:
+            report.add("BLOCKED", check_id, "node_modules missing (npm run bootstrap)")
+        return
+    build = subprocess.run([npm, "run", "build"], cwd=ROOT, capture_output=True,
+                           encoding="utf-8", errors="replace")
+    if build.returncode != 0:
+        print((build.stdout + build.stderr)[-2000:])
+        for check_id in APP_CHECKS:
+            report.add("FAIL", check_id, "npm run build failed")
+        return
+    result_file = ROOT / ".logs" / "smoke-playwright.json"
+    result_file.unlink(missing_ok=True)
+    pattern = "|".join(APP_CHECKS)
+    subprocess.run(
+        # Run the CLI with node: npx.cmd would hand the "|" of the pattern to cmd.exe.
+        [node, str(ROOT / "node_modules/@playwright/test/cli.js"), "test",
+         "--grep", pattern, "--reporter=json"],
+        cwd=ROOT, capture_output=True,
+        env={**os.environ, "PLAYWRIGHT_JSON_OUTPUT_NAME": str(result_file)})
+    outcomes: dict[str, list[bool]] = {check_id: [] for check_id in APP_CHECKS}
+
+    def walk(suite: dict) -> None:
+        for spec in suite.get("specs", []):
+            for check_id in APP_CHECKS:
+                if check_id in spec["title"]:
+                    outcomes[check_id].append(spec["ok"] and any(
+                        r["status"] == "passed"
+                        for t in spec["tests"] for r in t["results"]))
+        for child in suite.get("suites", []):
+            walk(child)
+
+    if result_file.exists():
+        for suite in json.loads(result_file.read_text(encoding="utf-8"))["suites"]:
+            walk(suite)
+    for check_id, title in APP_CHECKS.items():
+        results = outcomes[check_id]
+        if results and all(results):
+            report.add("PASS", check_id, f"{title} ({len(results)} app tests)")
+        else:
+            report.add("FAIL", check_id,
+                       f"{title}: {results.count(False)} failed of {len(results)} "
+                       "app tests (npm run test:e2e)")
+
+
 def redirect_caproto_log(path: Path) -> None:
     """Killing the IOC makes the CA client log long tracebacks for events that
     were still in flight. Keep them in a file so the check results stay readable."""
@@ -266,6 +322,7 @@ def redirect_caproto_log(path: Path) -> None:
 def main() -> int:
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")
+    original = os.environ.copy()
     os.environ.update(isolated_ca_environment())
     apply_local_defaults()
     library_log = ROOT / ".logs" / "smoke-caproto.log"
@@ -273,6 +330,10 @@ def main() -> int:
     report = Report()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
         run_checks(report, Path(directory))
+    # The app picks its own CA settings; do not hand it the private smoke ports.
+    os.environ.clear()
+    os.environ.update(original)
+    run_app_checks(report)
     for check_id, (title, task) in NOT_IMPLEMENTED.items():
         report.add("NOT_IMPLEMENTED", check_id, f"{title} (task {task})")
     # Every id in the test plan must have produced a result.

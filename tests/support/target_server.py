@@ -10,6 +10,7 @@ Everything listens on 127.0.0.1 only. This is test data, never a real service.
 
 import argparse
 import socket
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -33,6 +34,11 @@ class _Server(ThreadingHTTPServer):
     def __init__(self, address, handler) -> None:
         super().__init__(address, handler)
         self.release = threading.Event()  # frees /hang requests on shutdown
+
+    def handle_error(self, request, client_address) -> None:
+        # A monitor that is killed or times out drops the connection: expected.
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
 
 
 class _Handler(BaseHTTPRequestHandler):
