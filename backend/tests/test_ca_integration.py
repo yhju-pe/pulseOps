@@ -168,6 +168,20 @@ def test_state_pv_is_read_only_for_clients(system):
     assert state.read(data_type=ChannelType.STRING).data[0] != b"DOWN"
 
 
+def test_dropping_a_target_removes_its_subscriptions(system):
+    _, subscriber, _ = system
+    baseline = (len(subscriber._callbacks), len(subscriber._subscriptions))
+    # The same call the TARGETS monitor makes; the real IOC list is unchanged.
+    subscriber._follow_targets(["tcp", "slow", "extra"])
+    assert len(subscriber._subscriptions) > baseline[1]
+    # Command PVs are not monitored but are cached after the first write.
+    extra = target_pv(PREFIX, "extra", "CHECK")
+    subscriber._pvs[extra], = subscriber.context.get_pvs(extra)
+    subscriber._follow_targets(["tcp", "slow"])
+    assert (len(subscriber._callbacks), len(subscriber._subscriptions)) == baseline
+    assert not [name for name in subscriber._pvs if ":extra:" in name]
+
+
 def comm(state):
     return lambda m: m["type"] == "comm" and m["state"] == state
 

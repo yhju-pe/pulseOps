@@ -21,7 +21,10 @@ from .ca_env import apply_local_defaults
 from .comm import CommMonitor
 from .pvs import DEFAULT_PREFIX, system_pv, target_pv
 
-TARGET_FIELDS = ("NAME", "STATE", "LATENCY", "FAILS", "MESSAGE", "ENABLED")
+TARGET_FIELDS = ("NAME", "STATE", "LATENCY", "FAILS", "MESSAGE", "ENABLED",
+                 "MAXFAILS", "INCIDENT", "INCIDENTID")
+COMMAND_FIELDS = ("CHECK", "ACK")
+ENUM_FIELDS = ("STATE", "ENABLED", "INCIDENT")
 TEXT_FIELDS = ("NAME", "MESSAGE", "TARGETS")
 SEVERITIES = ("NO_ALARM", "MINOR", "MAJOR", "INVALID")
 
@@ -38,13 +41,20 @@ def decode_value(pv_name: str, response):
 
 
 class Subscriber:
-    def __init__(self, prefix: str, emit) -> None:
+    def __init__(self, prefix: str, emit,
+                 on_removed: Callable[[str], None] | None = None) -> None:
         self.prefix = prefix
         self.emit = emit
         self.context = Context()
         # caproto keeps only weak references to callbacks; hold them here.
         self._callbacks: list[Callable[..., None]] = []
+        self._on_removed = on_removed
         self._subscribed: set[str] = set()
+        self._targets: set[str] = set()
+        # PV name -> (target id, field) of every watched target PV
+        self._owners: dict[str, tuple[str, str]] = {}
+        self._pvs: dict = {}
+        self._subscriptions: dict = {}
         self._lock = threading.Lock()
         self._heartbeat = system_pv(prefix, "HEARTBEAT")
         self._comm = CommMonitor()
@@ -86,12 +96,58 @@ class Subscriber:
                 *new, connection_state_callback=self._on_connection):
             # Enums are requested as strings ("UP"), everything else natively.
             # "time" variants carry the IOC timestamp and alarm severity.
-            is_enum = pv.name.endswith((":STATE", ":ENABLED"))
+            is_enum = pv.name.rsplit(":", 1)[-1] in ENUM_FIELDS
             data_type = ChannelType.TIME_STRING if is_enum else "time"
             subscription = pv.subscribe(data_type=data_type)
             callback = self._make_callback(pv.name)
             self._callbacks.append(callback)
             subscription.add_callback(callback)
+            self._pvs[pv.name] = pv
+            self._subscriptions[pv.name] = (subscription, callback)
+
+    def _follow_targets(self, ids: list[str]) -> None:
+        """Subscribe to new targets and drop deleted ones."""
+        with self._lock:
+            removed = self._targets - set(ids)
+            self._targets = set(ids)
+            names = []
+            for target_id in ids:
+                for field in TARGET_FIELDS:
+                    name = target_pv(self.prefix, target_id, field)
+                    self._owners[name] = (target_id, field)
+                    names.append(name)
+            gone = []
+            for owner in removed:
+                for field in (*TARGET_FIELDS, *COMMAND_FIELDS):
+                    name = target_pv(self.prefix, owner, field)
+                    entry = self._subscriptions.pop(name, None)
+                    gone.append((name, entry))
+                    self._owners.pop(name, None)
+                    self._subscribed.discard(name)
+                    self._pvs.pop(name, None)
+                    if entry is not None:
+                        self._callbacks.remove(entry[1])
+        for _, entry in gone:
+            if entry is not None:
+                entry[0].clear()
+        for target_id in removed:
+            if self._on_removed is not None:
+                self._on_removed(target_id)
+        self.watch(names)
+
+    def write(self, target_id: str, field: str, value: int, timeout: float) -> None:
+        """CA put. Raises when the target is unknown or the IOC does not answer."""
+        if target_id not in self._targets:
+            raise ValueError("unknown target")
+        name = target_pv(self.prefix, target_id, field)
+        with self._lock:
+            pv = self._pvs.get(name)
+        if pv is None:  # command PVs are not monitored
+            pv, = self.context.get_pvs(name)
+            with self._lock:
+                self._pvs[name] = pv
+        pv.wait_for_connection(timeout=timeout)
+        pv.write([value], wait=True, timeout=timeout)
 
     def _on_connection(self, pv, state: str) -> None:
         self.emit({"type": "connection", "pv": pv.name, "state": state})
@@ -101,20 +157,22 @@ class Subscriber:
     def _make_callback(self, name: str):
         def on_update(_subscription, response) -> None:
             value = decode_value(name, response)
-            self.emit({
+            message = {
                 "type": "value",
                 "pv": name,
                 "value": value,
                 "severity": SEVERITIES[response.metadata.severity],
                 "timestamp": response.metadata.timestamp,
-            })
+            }
+            owner = self._owners.get(name)
+            if owner is not None:
+                message["targetId"], message["field"] = owner
+            self.emit(message)
             if name == self._heartbeat:
                 self._update_comm(lambda comm: comm.heartbeat(value))
             if name == system_pv(self.prefix, "TARGETS"):
                 # Discover target PVs from the list the IOC publishes.
-                self.watch([target_pv(self.prefix, target_id, field)
-                            for target_id in json.loads(value)
-                            for field in TARGET_FIELDS])
+                self._follow_targets(json.loads(value))
         return on_update
 
 
