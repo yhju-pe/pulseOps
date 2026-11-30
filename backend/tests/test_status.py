@@ -60,3 +60,30 @@ def test_resume_does_nothing_when_not_paused():
     evaluator.apply(FAST)
     evaluator.resume()
     assert evaluator.status is Status.UP
+
+
+def test_down_stays_down_until_a_success_even_if_the_threshold_is_raised():
+    evaluator = make()
+    for _ in range(3):
+        evaluator.apply(FAIL)
+    evaluator.failure_threshold = 10
+    assert evaluator.apply(FAIL) is Status.DOWN
+    assert evaluator.apply(FAST) is Status.UP
+    assert evaluator.apply(FAIL) is Status.DEGRADED
+
+
+def test_restored_outage_is_down_on_the_first_failure():
+    evaluator = make()
+    evaluator.restore_outage()
+    assert evaluator.status is Status.UNKNOWN
+    assert evaluator.failures == 3
+    evaluator.failure_threshold = 10
+    assert evaluator.apply(FAIL) is Status.DOWN
+
+
+def test_pause_forgets_an_outage():
+    evaluator = make()
+    evaluator.restore_outage()
+    evaluator.pause()
+    evaluator.resume()
+    assert evaluator.apply(FAIL) is Status.DEGRADED

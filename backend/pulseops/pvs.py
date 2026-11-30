@@ -12,6 +12,7 @@ TARGETS_MAX_BYTES = 4096
 
 STATE_STRINGS = tuple(status.name for status in Status)
 ENABLED_STRINGS = ("Disabled", "Enabled")
+INCIDENT_STRINGS = ("NONE", "OPEN", "ACKED")
 
 
 def target_pv(prefix: str, target_id: str, field: str) -> str:
@@ -57,6 +58,19 @@ class CommandEnum(ca.ChannelEnum):
         value = await super().verify_value(data)
         if value not in self.enum_strings:
             raise ValueError(f"invalid value: {data!r}")
+        await self._on_put(value)
+        return value
+
+
+class CommandInteger(ca.ChannelInteger):
+    """A writable integer that runs a callback for every write."""
+
+    def __init__(self, *, on_put: Callable[[int], Awaitable[None]], **kwargs):
+        super().__init__(**kwargs)
+        self._on_put = on_put
+
+    async def verify_value(self, data):
+        value = int(data[0] if hasattr(data, "__len__") else data)
         await self._on_put(value)
         return value
 

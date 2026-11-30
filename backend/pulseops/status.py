@@ -21,6 +21,13 @@ class StatusEvaluator:
         self.failure_threshold = failure_threshold
         self.status = Status.UNKNOWN
         self.failures = 0
+        # True from DOWN until a successful check, matching the open incident.
+        self.outage = False
+
+    def restore_outage(self) -> None:
+        """Continue an incident that was open when the IOC stopped."""
+        self.outage = True
+        self.failures = self.failure_threshold
 
     def apply(self, result: CheckResult) -> Status:
         """Fold one check result into the current state."""
@@ -29,18 +36,27 @@ class StatusEvaluator:
         if result.ok:
             assert result.latency_ms is not None  # a successful check is measured
             self.failures = 0
+            self.outage = False
             slow = result.latency_ms > self.degraded_ms
             self.status = Status.DEGRADED if slow else Status.UP
         else:
             self.failures += 1
             # A single lost request is a warning, not an outage.
-            down = self.failures >= self.failure_threshold
+            down = self.outage or self.failures >= self.failure_threshold
+            self.outage = down
             self.status = Status.DOWN if down else Status.DEGRADED
         return self.status
 
     def pause(self) -> None:
         self.status = Status.PAUSED
         self.failures = 0
+        self.outage = False
+
+    def reset(self, paused: bool = False) -> None:
+        """Forget earlier results, for example after the address changed."""
+        self.status = Status.PAUSED if paused else Status.UNKNOWN
+        self.failures = 0
+        self.outage = False
 
     def resume(self) -> None:
         """Old results are stale after a pause, so start again from UNKNOWN."""
