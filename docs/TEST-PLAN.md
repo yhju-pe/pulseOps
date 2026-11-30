@@ -8,7 +8,7 @@
 | 린트·타입 | ruff, mypy | verify |
 | 단위·통합 | `backend/tests/` | verify |
 | 실제 동작 | `tests/smoke/smoke_test.py` | smoke |
-| 프론트엔드 | Vitest, 타입, 린트, 빌드 | verify (UI-01부터) |
+| 프론트엔드 | Vitest(`src/**/*.test.ts`), 타입, 린트, 빌드 | verify |
 | E2E | `tests/e2e/` (Playwright + Electron) | verify, `npm run test:e2e` |
 
 모든 네트워크 대상은 `tests/support/target_server.py`의 로컬 서버다.
@@ -33,7 +33,7 @@
 | EPICS-03 | 구독 이벤트 | polling 없이 heartbeat 변경 이벤트 3개 이상 수신 |
 | EPICS-04 | 통신 종료 감지 | IOC 강제 종료 후 `disconnected` |
 | EPICS-05 | 재연결·복구 | 재시작 후 재구독 없이, 재시작 시각 이후의 값 수신 |
-| EPICS-06 | 오래된 데이터 구분 | heartbeat 정지 시 STALE (E-01) |
+| EPICS-06 | 오래된 데이터 구분 | heartbeat 정지 시 STALE |
 
 ### 상태
 
@@ -70,27 +70,30 @@
 
 ## E2E 시나리오 (Playwright)
 
-현재 `electron-probe.spec.ts`는 **자동화 가능 여부만** 확인하며 아래 시나리오를 대신하지 않는다.
-spec의 **테스트 제목**에 ID를 넣어 구현하면 verify의 미구현 목록에서 빠진다(주석은 인정하지 않는다).
-제목만으로 내용의 충분성은 알 수 없으므로 REVIEW에서 성공 기준과 대조한다.
+실제 빌드된 앱, 실제 Python 두 프로세스, 실제 CA, 로컬 대상 서버를 사용한다(`tests/e2e/fixture.ts`).
+장애는 프로세스를 종료하거나 일시 정지해 만든다. spec의 **테스트 제목**에 ID가 있어야 구현으로 인정한다.
 
-| ID | 시나리오 (실제 IOC + 로컬 대상 서버) | 성공 기준 | 작업 |
+| ID | 시나리오 | 성공 기준 | 파일 |
 |---|---|---|---|
-| E2E-01 | 정상 응답 | UP 텍스트·아이콘, 응답 시간 갱신 | UI-02 |
-| E2E-02 | 응답 지연 | DEGRADED와 사유 | UI-02 |
-| E2E-03 | HTTP 500, TCP 거부 | DOWN, `role="alert"` | UI-02 |
-| E2E-04 | IOC 종료 | 전 대상 UNKNOWN, 명령 버튼 비활성 | UI-02 |
-| E2E-05 | heartbeat 정지 | 오래된 값 표시와 마지막 확인 시각 | UI-02 |
-| E2E-06 | IOC·서버 재시작 | 새 값으로 자동 복구 | UI-02 |
-| E2E-07 | 상태별 화면 | PROJECT.md 상태 규칙과 일치 | UI-02 |
-| E2E-08 | 버튼 | PROJECT.md 버튼 규칙의 모든 행 | UI-02 |
-| E2E-09 | 장애·복구 이력, 확인 | 재실행 후에도 이력 표시 | DB-02 |
+| E2E-01 | 화면에서 대상 등록, 정상 응답 | 입력 검증, "정상", 차트 점 증가 | `monitoring` |
+| E2E-02 | 응답 지연과 재시도 | "응답 지연"과 "재시도 중 n/m" 구분 | `monitoring` |
+| E2E-03 | HTTP 500, TCP 거부 | "장애", `role="alert"`, 측정 없음은 빈칸 | `monitoring` |
+| E2E-04 | IOC 종료 | 전 대상 "통신 끊김", 명령 비활성·거부 | `resilience` |
+| E2E-05 | IOC 일시 정지 | "데이터 정체", 과거 값·수신 시각 유지, 버튼 비활성 | `resilience` |
+| E2E-06 | IOC·Bridge·대상 서버 재시작 | **새 샘플** 수신으로 자동 복구 | `resilience` |
+| E2E-07 | 상태별 화면 | 상태마다 다른 글자와 아이콘 | `monitoring` |
+| E2E-08 | 버튼, 즉시 점검 | PROJECT.md 버튼 규칙 | `monitoring` |
+| E2E-09 | 발생·ACK·복구·중지 종료·재실행 | 이력 구분, 알림, 재실행 후 유지, 수정·삭제 | `history` |
 
-환경 제약: Playwright의 Electron 지원은 실험적이다. 네이티브 dialog는 자동 조작할 수 없어 main에서
-대체해야 하고, `EnableNodeCliInspectArguments` fuse를 끄면 실행되지 않는다. 창을 띄우지 않고
-(`show: false`) 확인했으며, 실제 화면 렌더링·스크린샷 비교는 아직 시험하지 않았다. CI 환경은 없다.
+`security.spec.ts`, `process.spec.ts`는 ELEC-01~06이다. `electron-probe.spec.ts`는 보안 검사가 실패할 수
+있음을 보이는 음성 대조군이다.
+
+환경 제약: Playwright의 Electron 지원은 실험적이다. 창을 숨긴 채 실행한다(`PULSEOPS_HIDDEN`).
+OS 알림창 자체는 확인하지 않고 `Notification.show` 호출을 대체해 확인한다. 화면 이미지 비교와
+화면 낭독기 시험은 하지 않는다. CI 환경은 없다.
 
 ## pytest 범위
 
-상태 전이(`test_status.py`), 점검 함수(`test_probes.py`), CA 종단(`test_ca_integration.py`:
-한글 전달, 샘플 timestamp, 실패 시 `INVALID`, 읽기 전용 포함), 실행 중 PV 추가(`test_dynamic_pv.py`).
+상태 전이(`test_status.py`), 점검(`test_probes.py`), 통신 판정(`test_comm.py`), DB·검증(`test_db.py`),
+샘플 조립(`test_samples.py`), CA 종단·정지 감지·구독 정리(`test_ca_integration.py`),
+앱의 두 프로세스·장애 이력(`test_app_processes.py`), 실행 중 PV 추가(`test_dynamic_pv.py`).

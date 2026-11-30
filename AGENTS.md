@@ -31,10 +31,11 @@ MVP 범위는 [PROJECT.md](docs/PROJECT.md)를 따른다.
 |---|---|
 | `npm run bootstrap` | 프로젝트 로컬 의존성 설치 |
 | `npm run doctor` | 환경 검사 (변경 없음) |
-| `npm run dev` | 테스트 대상 + IOC + 구독자 실행 |
+| `npm run dev` | 테스트 대상 + 앱 실행 (`-- -NoUi`: IOC + 구독자) |
 | `npm run verify` | 하네스 검사, 린트, 타입, 테스트, Playwright, 빌드 |
 | `npm run smoke` | 실제 EPICS 통신과 상태 동작 검증 |
-| `npm run test:e2e` | Playwright만 실행 |
+| `npm run test:e2e` | Playwright만 실행 (먼저 `npm run build`) |
+| `npm run screenshots` | `docs/images` 다시 만들기 |
 | `npm run web-guidance -- search "<질의>"` | 웹 가이드 조회 (UI 작업에서만) |
 
 종료 코드: `0` 전부 통과, `1` 실패, `2` 미완성(BLOCKED/NOT_IMPLEMENTED 있음).
@@ -123,7 +124,7 @@ Claude Code는 자동으로 인식하고, 다른 에이전트는 링크를 직�
 
 - 기본은 한 에이전트가 역할을 순서대로 수행한다.
 - 서브에이전트는 서로 독립적인 작업이나 분리된 리뷰에만 쓰고, 같은 파일을 동시에 수정하지 않는다.
-- `src/`는 UI-01에서 생긴다.
+- 공유 규칙(상태·표시·검증)은 `src/shared/`에 두고 테스트한다.
 
 ## 금지 / 승인 필요
 
