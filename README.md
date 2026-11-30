@@ -5,6 +5,23 @@ Electron·React 화면은 **Channel Access 구독**으로 받는다.
 
 ![대시보드](docs/images/dashboard.png)
 
+## 학습용 포트폴리오
+
+EPICS 발행·구독, Electron 프로세스 구조, 실시간 데이터의 장애 처리를 **공부하기 위해 만든 개인
+프로젝트**다. 실제 서비스에서 운영한 적은 없다.
+
+| 공부하려는 것 | 코드에서 볼 곳 |
+|---|---|
+| Soft IOC가 값을 발행하는 방법 | `backend/pulseops/monitor.py`, `ioc.py` |
+| 구독(monitor)과 polling의 차이 | `backend/pulseops/subscriber.py`, `probes.py` |
+| 연결은 살아 있는데 데이터가 멈춘 상황 | `backend/pulseops/comm.py` |
+| Main·Preload·Renderer 분리와 IPC | `src/main/`, `src/preload/` |
+| 상태에 따른 화면과 버튼 제어 | `src/shared/view.ts` |
+
+구현에는 AI 코딩 도구(Claude Code)를 활용했다. 결과만 받아 두지 않도록 동작 원리를
+[학습 노트](docs/LEARNING.md)에 정리했고, [학습 체크리스트](docs/STUDY.md)로 직접 읽고 실행하고
+바꿔 보며 확인한다.
+
 ## 기능
 
 - HTTP/HTTPS, TCP 대상 등록·수정·삭제 (SQLite에 저장)
@@ -68,8 +85,9 @@ npm run screenshots         # 문서용 화면 캡처
 | [ARCHITECTURE](docs/ARCHITECTURE.md) | 프로세스, 모듈, 데이터 흐름 |
 | [PV-SPEC](docs/PV-SPEC.md) | PV와 상태 전환 명세 |
 | [LEARNING](docs/LEARNING.md) | 핵심 기술의 동작 원리와 코드 |
+| [STUDY](docs/STUDY.md) | 학습 체크리스트 |
 | [PORTFOLIO](docs/PORTFOLIO.md) | 프로젝트 설명과 면접 질문 |
 | [PROGRESS](docs/PROGRESS.md) | 실제 검증 결과와 남은 일 |
 | [OPEN-SOURCE](docs/OPEN-SOURCE.md) | 의존성과 활용 내역 |
 
-개발에 참여하는 에이전트와 개발자는 [AGENTS.md](AGENTS.md)에서 시작한다.
+개발 규칙과 AI 도구에 준 작업 지침은 [AGENTS.md](AGENTS.md)에 있다.
